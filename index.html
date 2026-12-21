@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workshop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<style>
+:root{--bg:#f2f4f5;--card:#fff;--ink:#14191c;--mute:#5d6870;--line:#dde2e5;--acc:#0f766e;--accink:#fff;--warn:#b42318;--wa:#15803d}
+@media (prefers-color-scheme:dark){:root{--bg:#101416;--card:#1a2024;--ink:#eef1f3;--mute:#98a3ab;--line:#2c353b;--acc:#2dd4bf;--accink:#042f2a;--warn:#f87171;--wa:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:640px;margin:0 auto;padding:14px 14px 100px}
+h1{font-size:21px;margin:4px 0 10px}h2{font-size:15px;margin:20px 0 8px;color:var(--mute);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px}
+.tap{cursor:pointer}.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.mute{color:var(--mute);font-size:14px}.reg{font-weight:700;letter-spacing:.05em}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 7px;color:var(--mute)}
+input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 10px}
+textarea{min-height:76px}label{display:block;font-size:13px;color:var(--mute);margin:0 0 3px}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:13px 16px;background:var(--acc);color:var(--accink);cursor:pointer}
+button.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}button.wide{width:100%}
+a.wa{display:inline-block;text-decoration:none;background:var(--wa);color:#fff;border-radius:8px;padding:11px 14px;font-weight:600}
+.seg{display:flex;gap:6px;margin-bottom:10px}.seg button{flex:1}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat b{display:block;font-size:22px}
+.warn{color:var(--warn);font-weight:600}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0));background:var(--bg);border-top:1px solid var(--line)}
+.bar>*{max-width:612px;margin:0 auto;display:flex;gap:8px}.bar button{flex:1}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;max-width:90%}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div class="bar" id="bar"></div>
+<div id="toast" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script>
+var C=window.APP_CONFIG||{},sb=null,role=null,view={name:"jobs"},barHtml="";
+var S={jobs:[],pay:[],parts:[],exp:[],buy:[],mech:[]};
+var BRANDS=["Hero","Honda","TVS","Bajaj","Royal Enfield","Yamaha","Suzuki","KTM","Jawa","Yezdi","Kawasaki","Triumph","Harley-Davidson","Ducati","BMW Motorrad","Husqvarna","Benelli","Mahindra","Vespa / Piaggio","Aprilia","Ather","Ola Electric","Revolt","Okinawa","Ampere","Other"];
+function $(i){return document.getElementById(i)}
+function v(i){var e=$(i);return e?e.value.trim():""}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function rs(n){return "₹"+Number(n||0).toLocaleString("en-IN")}
+function normReg(s){return String(s||"").toUpperCase().replace(/[^A-Z0-9]/g,"")}
+function todayIso(){var d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+function dstr(ts){var d=new Date(ts);return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+function addMonths(iso,m){var d=new Date(iso+"T12:00:00");d.setMonth(d.getMonth()+m);return d.toISOString().slice(0,10)}
+function dayDiff(iso){return Math.round((new Date(iso+"T12:00:00")-new Date(todayIso()+"T12:00:00"))/864e5)}
+function fmt(iso){return new Date(iso+"T12:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}
+function ckey(ph,n){var p=String(ph||"").replace(/\D/g,"").slice(-10);return p||("n:"+String(n||"").toLowerCase())}
+function toast(m){var t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(function(){t.hidden=true},3000)}
+function wa(ph,text){var p=String(ph||"").replace(/\D/g,"");if(p.length===10)p="91"+p;return "https://wa.me/"+p+"?text="+encodeURIComponent(text)}
+function shop(){return C.SHOP_NAME||"the workshop"}
+function paidOf(id){return S.pay.filter(function(x){return x.job_id===id}).reduce(function(s,x){return s+ +x.amount},0)}
+function partsCost(id){return S.parts.filter(function(x){return x.job_id===id}).reduce(function(s,x){return s+x.qty*x.cost},0)}
+function balOf(j){return j.status==="closed"?Math.max(0,+j.final_cost-paidOf(j.id)):0}
+function cur(){return S.jobs.filter(function(j){return j.id===view.id})[0]}
+function sum(a,f){return a.reduce(function(s,x){return s+f(x)},0)}
+
+async function init(){
+ if(!C.SUPABASE_URL||/YOUR-/.test(C.SUPABASE_URL)){$("app").innerHTML='<div class="card">Set SUPABASE_URL and SUPABASE_ANON_KEY in config.js first.</div>';return}
+ sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
+ var s=await sb.auth.getSession();if(!s.data.session)return loginView();await boot()}
+function loginView(){$("bar").innerHTML="";$("app").innerHTML='<h1>'+esc(C.SHOP_NAME||"Workshop")+'</h1><div class="card"><label>Email</label><input id="em" type="email" autocomplete="username"><label>Password</label><input id="pw" type="password" autocomplete="current-password"><button class="wide" data-act="login">Sign in</button></div>'}
+async function boot(){
+ var u=(await sb.auth.getUser()).data.user,r=await sb.from("profiles").select("role").eq("user_id",u.id).maybeSingle();
+ role=r.data&&r.data.role;
+ if(!role){$("app").innerHTML='<div class="card">This login has no role yet. Ask the person who set up the app.</div><button class="sec wide" data-act="logout">Sign out</button>';return}
+ await load();render();
+ setInterval(function(){if(view.name==="jobs"||view.name==="dash")load().then(render)},30000)}
+async function load(){
+ var q=[sb.from("jobs").select("*").order("id",{ascending:false}),sb.from("payments").select("*"),sb.from("parts_used").select("*")];
+ if(role==="owner")q.push(sb.from("expenses").select("*").order("id",{ascending:false}),sb.from("purchases").select("*").order("id",{ascending:false}),sb.from("mechanics").select("*").order("id"));
+ var r=await Promise.all(q),e=r.filter(function(x){return x.error})[0];
+ if(e){toast(e.error.message);return}
+ S.jobs=r[0].data;S.pay=r[1].data;S.parts=r[2].data;if(role==="owner"){S.exp=r[3].data;S.buy=r[4].data;S.mech=r[5].data}}
+async function pin(){
+ var p=v("pin");if(!/^\d{4}$/.test(p)){toast("Enter your 4-digit PIN");return null}
+ var r=await sb.rpc("check_pin",{p:p});if(r.error||!r.data){toast("PIN not recognised");return null}return r.data}
+
+function nav(){return '<div class="seg"><button class="'+(view.name==="dash"?"sec":view.name==="money"?"sec":"")+'" data-nav="jobs">Jobs</button><button class="'+(view.name==="dash"?"":"sec")+'" data-nav="dash">Dashboard</button><button class="'+(view.name==="money"?"":"sec")+'" data-nav="money">Money out</button></div>'}
+function render(){
+ barHtml="";var f={jobs:vJobs,new:vNew,job:vJob,done:vDone,dash:vDash,money:vMoney}[view.name],h=(role==="owner"&&["jobs","dash","money"].indexOf(view.name)>-1?nav():"")+f();
+ $("app").innerHTML=h;$("bar").innerHTML=barHtml?'<div>'+barHtml+'</div>':""}
+function jobCard(j){return '<div class="card tap" data-job="'+j.id+'"><div class="row"><span class="reg">'+esc(j.reg)+'</span><span class="tag">'+(j.status==="open"?"Open":"Closed")+'</span></div><div>'+esc(((j.brand||"")+" "+(j.model||"")).trim())+' · '+esc(j.cust_name)+(j.is_new?' <span class="tag">New</span>':'')+'</div><div class="mute">'+esc(j.work||"")+(j.status==="open"?' · Estimate '+rs(j.estimate):'')+'</div></div>'}
+function vJobs(){
+ var o=S.jobs.filter(function(j){return j.status==="open"});
+ var h='<h1>'+esc(C.SHOP_NAME||"Workshop")+'</h1><h2>Open jobs ('+o.length+')</h2>'+(o.length?o.map(jobCard).join(""):'<div class="card mute">No open jobs.</div>');
+ if(role==="owner")h+=dueHtml();
+ barHtml='<button data-act="new">+ New job</button>';return h}
+function dueHtml(){
+ var seen={},due=[];S.jobs.forEach(function(j){if(seen[j.reg])return;seen[j.reg]=1;if(j.status==="closed"&&j.next_date&&dayDiff(j.next_date)<=7&&!j.reminder_sent_at)due.push(j)});
+ var h='<h2>Service due ('+due.length+')</h2>';
+ if(!due.length)return h+'<div class="card mute">Nobody is due in the next 7 days.</div>';
+ return h+due.map(function(j){var d=dayDiff(j.next_date),t="Hello "+j.cust_name+", this is "+shop()+". Your "+((j.brand||"")+" "+(j.model||"")).trim()+" ("+j.reg+") is due for its regular service around "+fmt(j.next_date)+". Please call us to book a slot. Thank you!";
+  return '<div class="card"><div class="row"><div><span class="reg">'+esc(j.reg)+'</span> <span class="mute">'+esc(j.cust_name)+'</span></div><span class="'+(d<0?'warn':'mute')+'">'+(d<0?-d+" days overdue":d===0?"Due today":"Due in "+d+" days")+'</span></div><p><a class="wa" target="_blank" rel="noopener" data-remind="'+j.id+'" href="'+esc(wa(j.phone,t))+'">WhatsApp reminder</a></p></div>'}).join("")}
+
+function vNew(){
+ var seen={},cs=[];S.jobs.forEach(function(j){var k=ckey(j.phone,j.cust_name);if(!seen[k]){seen[k]=1;cs.push(j)}});
+ cs.sort(function(a,b){return a.cust_name.toLowerCase()<b.cust_name.toLowerCase()?-1:1});view.cs=cs;
+ barHtml='<button class="sec" data-nav="jobs">Cancel</button><button data-act="savejob">Save job</button>';
+ return '<h1>New job</h1><label>Customer</label><select id="f_cust"><option value="">New customer</option>'+cs.map(function(j,i){return '<option value="'+i+'">'+esc(j.cust_name)+' · '+esc(j.phone||"no phone")+'</option>'}).join("")+'</select><label>Registration number</label><input id="f_reg" autocapitalize="characters" autocomplete="off" placeholder="KL13AB1234"><label>Customer name</label><input id="f_name"><label>Phone</label><input id="f_phone" type="tel" inputmode="numeric"><label>Bike brand</label><select id="f_brand"><option value="">Select brand</option>'+BRANDS.map(function(b){return '<option>'+esc(b)+'</option>'}).join("")+'</select><label>Model</label><input id="f_model"><label>Odometer (km)</label><input id="f_odo" type="number" inputmode="numeric"><label>Work to do</label><textarea id="f_work"></textarea><label>Estimated cost (₹)</label><input id="f_est" type="number" inputmode="numeric"><label>Your PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off">'}
+async function saveJob(){
+ var reg=normReg(v("f_reg")),name=v("f_name");if(!reg||!name)return toast("Registration number and name are needed");
+ var who=await pin();if(!who)return;
+ var ph=v("f_phone"),ret=S.jobs.some(function(j){return ckey(j.phone,j.cust_name)===ckey(ph,name)});
+ var r=await sb.from("jobs").insert({reg:reg,cust_name:name,phone:ph,brand:v("f_brand"),model:v("f_model"),odo:+v("f_odo")||null,work:v("f_work")||"Service",estimate:+v("f_est")||0,is_new:!ret,opened_by:who});
+ if(r.error)return toast(r.error.message);
+ await load();view={name:"jobs"};render();toast("Job added")}
+
+function vJob(){
+ var j=cur();if(!j){view={name:"jobs"};return vJobs()}
+ var paid=paidOf(j.id),pc=partsCost(j.id),open=j.status==="open";
+ var h='<p><button class="sec" data-nav="jobs">← Back</button></p><div class="card"><div class="row"><span class="reg">'+esc(j.reg)+'</span><span class="tag">'+(open?"Open":"Closed")+'</span></div><div>'+esc(((j.brand||"")+" "+(j.model||"")).trim())+'</div><div class="mute">'+esc(j.cust_name)+' · '+esc(j.phone||"")+'</div><div class="mute">'+esc(j.work||"")+'</div><div class="mute">Opened by '+esc(j.opened_by||"")+' on '+fmt(dstr(j.created_at))+'</div></div>';
+ h+='<div class="grid"><div class="card stat"><span class="mute">Estimate</span><b>'+rs(j.estimate)+'</b></div><div class="card stat"><span class="mute">Final cost</span><b>'+(open?"—":rs(j.final_cost))+'</b></div><div class="card stat"><span class="mute">Received</span><b>'+rs(paid)+'</b></div><div class="card stat"><span class="mute">Parts cost</span><b>'+rs(pc)+'</b></div></div>';
+ if(!open&&balOf(j)>0)h+='<div class="card warn">Balance due '+rs(balOf(j))+'</div>';
+ h+='<h2>Parts used</h2>'+(S.parts.filter(function(x){return x.job_id===j.id}).map(function(x){return '<div class="card row"><span>'+esc(x.item)+' × '+x.qty+'</span><b>'+rs(x.qty*x.cost)+'</b></div>'}).join("")||'<div class="card mute">None yet.</div>');
+ h+='<h2>Payments</h2>'+(S.pay.filter(function(x){return x.job_id===j.id}).map(function(x){return '<div class="card row"><span>'+esc(x.mode)+' · '+esc(x.received_by)+' · '+fmt(dstr(x.received_at))+'</span><b>'+rs(x.amount)+'</b></div>'}).join("")||'<div class="card mute">None yet.</div>');
+ if(open||role==="owner"){
+  h+='<h2>Add</h2><div class="card"><label>Part name</label><input id="p_item"><div class="grid"><div><label>Quantity</label><input id="p_qty" type="number" inputmode="decimal" value="1"></div><div><label>Cost each (₹)</label><input id="p_cost" type="number" inputmode="numeric"></div></div><button class="sec wide" data-act="addpart">Add part</button></div>';
+  h+='<div class="card"><div class="grid"><div><label>Amount received (₹)</label><input id="m_amt" type="number" inputmode="numeric"></div><div><label>Paid by</label><select id="m_mode"><option>Cash</option><option>UPI</option></select></div></div><button class="sec wide" data-act="addpay">Record payment</button></div>';
+  h+='<label>Your PIN (for the buttons above and below)</label><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off">'}
+ if(open){h+='<div class="card"><label>Final cost (₹)</label><input id="c_final" type="number" inputmode="numeric" value="'+(j.estimate||"")+'"><label>Next service in (months)</label><input id="c_months" type="number" inputmode="numeric" value="3"><button class="wide" data-act="closejob">Close job</button></div>'}
+ else{h+='<p><a class="wa" target="_blank" rel="noopener" href="'+esc(doneLink(j))+'">WhatsApp job summary</a></p>'}
+ return h}
+async function addPart(){
+ var j=cur(),item=v("p_item");if(!item)return toast("Enter the part name");var who=await pin();if(!who)return;
+ var r=await sb.from("parts_used").insert({job_id:j.id,item:item,qty:+v("p_qty")||1,cost:+v("p_cost")||0,added_by:who});
+ if(r.error)return toast(r.error.message);await load();render();toast("Part added")}
+async function addPay(){
+ var j=cur(),a=+v("m_amt");if(!(a>0))return toast("Enter the amount");var who=await pin();if(!who)return;
+ var r=await sb.from("payments").insert({job_id:j.id,amount:a,mode:v("m_mode"),received_by:who});
+ if(r.error)return toast(r.error.message);await load();render();toast(rs(a)+" recorded")}
+async function closeJob(){
+ var j=cur(),fin=+v("c_final");if(!(fin>0))return toast("Enter the final cost");var who=await pin();if(!who)return;
+ var m=parseInt(v("c_months"),10);if(!(m>0))m=3;
+ var r=await sb.from("jobs").update({final_cost:fin,status:"closed",closed_by:who,closed_at:new Date().toISOString(),next_date:addMonths(todayIso(),m)}).eq("id",j.id);
+ if(r.error)return toast(r.error.message);await load();view={name:"done",id:j.id};render()}
+function doneLink(j){
+ var paid=paidOf(j.id),bal=balOf(j);
+ return wa(j.phone,"Hello "+j.cust_name+", your "+((j.brand||"")+" "+(j.model||"")).trim()+" ("+j.reg+") is ready. Total "+rs(j.final_cost)+", received "+rs(paid)+(bal>0?", balance "+rs(bal):"")+". Your next service is due around "+(j.next_date?fmt(j.next_date):"in 3 months")+". Thank you, "+shop()+".")}
+function vDone(){
+ var j=cur();if(!j){view={name:"jobs"};return vJobs()}
+ barHtml='<button data-nav="jobs">Back to jobs</button>';
+ return '<h1>Job closed</h1><div class="card"><div class="reg">'+esc(j.reg)+'</div><div>Final cost '+rs(j.final_cost)+' · received '+rs(paidOf(j.id))+'</div>'+(balOf(j)>0?'<div class="warn">Balance due '+rs(balOf(j))+'</div>':'')+'</div><p><a class="wa" target="_blank" rel="noopener" href="'+esc(doneLink(j))+'">Send job done message on WhatsApp</a></p><p class="mute">Tapping opens WhatsApp with the message ready. Press send there.</p>'}
+
+function vDash(){
+ var T=todayIso(),p=view.per||"day",st=T;
+ if(p==="week"){var d=new Date(T+"T12:00:00");d.setDate(d.getDate()-6);st=d.toISOString().slice(0,10)}
+ if(p==="month")st=T.slice(0,8)+"01";
+ var ci=0,cu=0,co=0,ou=0,oj=0,cj=0,pr=0;
+ S.jobs.forEach(function(j){if(dstr(j.created_at)>=st)oj++;if(j.status==="closed"&&dstr(j.closed_at)>=st){cj++;pr+=+j.final_cost-partsCost(j.id)}});
+ S.pay.forEach(function(x){if(dstr(x.received_at)>=st){if(x.mode==="UPI")cu+=+x.amount;else ci+=+x.amount}});
+ S.exp.forEach(function(x){if(x.spent_on>=st){if(x.mode==="UPI")ou+=+x.amount;else co+=+x.amount}});
+ S.buy.forEach(function(x){if(x.bought_on>=st){if(x.mode==="UPI")ou+=+x.total_cost;else co+=+x.total_cost}});
+ var pend=S.jobs.filter(function(j){return balOf(j)>0}),tp=sum(pend,balOf);
+ var h='<div class="seg">'+[["day","Today"],["week","7 days"],["month","Month"]].map(function(x){return '<button class="'+(p===x[0]?"":"sec")+'" data-per="'+x[0]+'">'+x[1]+'</button>'}).join("")+'</div>';
+ h+='<div class="grid"><div class="card stat"><span class="mute">Jobs opened</span><b>'+oj+'</b></div><div class="card stat"><span class="mute">Jobs closed</span><b>'+cj+'</b></div><div class="card stat"><span class="mute">Money in</span><b>'+rs(ci+cu)+'</b><span class="mute">Cash '+rs(ci)+' · UPI '+rs(cu)+'</span></div><div class="card stat"><span class="mute">Money out</span><b>'+rs(co+ou)+'</b><span class="mute">Cash '+rs(co)+' · UPI '+rs(ou)+'</span></div><div class="card stat"><span class="mute">Net</span><b class="'+(ci+cu-co-ou<0?'warn':'')+'">'+rs(ci+cu-co-ou)+'</b></div><div class="card stat"><span class="mute">Profit on closed jobs</span><b>'+rs(pr)+'</b></div></div>';
+ h+='<div class="card"><div class="mute">Cash check: cash in minus cash out for this period</div><b style="font-size:22px">'+rs(ci-co)+'</b></div>';
+ h+='<h2>Pending payments ('+pend.length+', '+rs(tp)+')</h2>'+(pend.map(function(j){return '<div class="card tap" data-job="'+j.id+'"><div class="row"><div><span class="reg">'+esc(j.reg)+'</span> <span class="mute">'+esc(j.cust_name)+'</span></div><b class="warn">'+rs(balOf(j))+'</b></div><p><a class="wa" target="_blank" rel="noopener" href="'+esc(wa(j.phone,"Hello "+j.cust_name+", this is "+shop()+". A balance of "+rs(balOf(j))+" is pending for your "+((j.brand||"")+" "+(j.model||"")).trim()+" ("+j.reg+"). Please pay when convenient. Thank you!"))+'">WhatsApp reminder</a></p></div>'}).join("")||'<div class="card mute">No pending money.</div>');
+ return h}
+
+function vMoney(){
+ var h='<h2>Money out</h2><div class="card"><label>Amount (₹)</label><input id="e_amt" type="number" inputmode="numeric"><label>Category</label><select id="e_cat">'+["Rent","Salary","Electricity","Tools","Other"].map(function(c){return '<option>'+c+'</option>'}).join("")+'</select><label>Note</label><input id="e_note"><label>Paid by</label><select id="e_mode"><option>Cash</option><option>UPI</option></select><button class="wide" data-act="addexp">Save expense</button></div>';
+ h+='<h2>Parts bought</h2><div class="card"><label>Item</label><input id="b_item"><div class="grid"><div><label>Quantity</label><input id="b_qty" type="number" inputmode="decimal" value="1"></div><div><label>Total paid (₹)</label><input id="b_cost" type="number" inputmode="numeric"></div></div><label>Supplier</label><input id="b_sup"><label>Paid by</label><select id="b_mode"><option>Cash</option><option>UPI</option></select><button class="wide" data-act="addbuy">Save purchase</button></div>';
+ h+='<h2>Recent</h2>'+S.exp.slice(0,5).map(function(x){return '<div class="card row"><span>'+fmt(x.spent_on)+' · '+esc(x.category)+(x.note?' · '+esc(x.note):'')+'</span><b>'+rs(x.amount)+'</b></div>'}).join("")+S.buy.slice(0,5).map(function(x){return '<div class="card row"><span>'+fmt(x.bought_on)+' · '+esc(x.item)+' × '+x.qty+'</span><b>'+rs(x.total_cost)+'</b></div>'}).join("");
+ h+='<h2>Mechanics</h2>'+S.mech.map(function(m){return '<div class="card row"><span>'+esc(m.name)+'</span><span class="mute">'+(m.active?"Active":"Off")+'</span></div>'}).join("")+'<div class="card"><label>Name</label><input id="n_name"><label>4-digit PIN</label><input id="n_pin" type="password" inputmode="numeric" maxlength="4"><button class="sec wide" data-act="addmech">Add mechanic</button></div><button class="sec wide" data-act="logout">Sign out</button>';
+ return h}
+async function ins(table,row,ok){var r=await sb.from(table).insert(row);if(r.error)return toast(r.error.message);await load();render();toast(ok)}
+
+document.addEventListener("click",async function(e){
+ var t=e.target.closest("[data-act],[data-nav],[data-job],[data-per],[data-remind]");if(!t)return;
+ if(t.dataset.remind){sb.from("jobs").update({reminder_sent_at:new Date().toISOString()}).eq("id",+t.dataset.remind).then(function(){load().then(function(){setTimeout(render,1500)})});return}
+ if(t.dataset.nav){view={name:t.dataset.nav};return render()}
+ if(t.dataset.job){view={name:"job",id:+t.dataset.job};return render()}
+ if(t.dataset.per){view.per=t.dataset.per;return render()}
+ var a=t.dataset.act;
+ if(a==="login"){var r=await sb.auth.signInWithPassword({email:v("em"),password:v("pw")});if(r.error)return toast(r.error.message);boot()}
+ else if(a==="logout"){await sb.auth.signOut();location.reload()}
+ else if(a==="new"){view={name:"new"};render()}
+ else if(a==="savejob")saveJob();
+ else if(a==="addpart")addPart();
+ else if(a==="addpay")addPay();
+ else if(a==="closejob")closeJob();
+ else if(a==="addexp"){var ea=+v("e_amt");if(!(ea>0))return toast("Enter an amount");ins("expenses",{category:v("e_cat"),note:v("e_note"),amount:ea,mode:v("e_mode")},"Expense saved")}
+ else if(a==="addbuy"){var bc=+v("b_cost");if(!v("b_item")||!(bc>0))return toast("Enter the item and total paid");ins("purchases",{item:v("b_item"),qty:+v("b_qty")||1,total_cost:bc,supplier:v("b_sup"),mode:v("b_mode")},"Purchase saved")}
+ else if(a==="addmech"){if(!v("n_name")||!/^\d{4}$/.test(v("n_pin")))return toast("Enter a name and a 4-digit PIN");ins("mechanics",{name:v("n_name"),pin:v("n_pin")},"Mechanic added")}
+});
+document.addEventListener("input",function(e){if(e.target.id==="f_reg")e.target.value=normReg(e.target.value)});
+document.addEventListener("change",function(e){
+ if(e.target.id!=="f_cust")return;var j=(view.cs||[])[e.target.value];if(!j)return;
+ $("f_reg").value=j.reg;$("f_name").value=j.cust_name;$("f_phone").value=j.phone||"";$("f_brand").value=j.brand||"";$("f_model").value=j.model||""});
+init();
+</script>
+</body>
+</html>
